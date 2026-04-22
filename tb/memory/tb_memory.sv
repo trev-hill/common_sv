@@ -9,7 +9,7 @@
 // Description : Procedural self-checking testbench for ready/valid FIFO and BRAM primitives.
 // Flow Diagram:
 //   fifo_sink_if -> u_fifo -> fifo_source_if
-//   afifo_sink_if/afifo_in_clk -> u_afifo -> afifo_source_if/afifo_out_clk
+//   afifo_sink_if/afifo_src_clk -> u_afifo -> afifo_source_if/afifo_dst_clk
 //   sp BRAM path : TB write/read stimulus -> u_bram_sp
 //   sdp BRAM path: TB write port + read port stimulus -> u_bram_sdp
 // Key Behavior:
@@ -32,17 +32,17 @@ module tb_memory;
   localparam int DATA_WIDTH = 32;
   localparam int META_WIDTH = 1;
   localparam int DEPTH = 4;
-  localparam int AFIFO_IN_CLK_PERIOD_NS = 8;
-  localparam int AFIFO_OUT_CLK_PERIOD_NS = 14;
+  localparam int AFIFO_SRC_CLK_PERIOD_NS = 8;
+  localparam int AFIFO_DST_CLK_PERIOD_NS = 14;
   localparam int BRAM_DEPTH = 16;
   localparam int BRAM_ADDR_WIDTH = $clog2(BRAM_DEPTH);
 
   logic clk;
   logic rst;
-  logic afifo_in_clk;
-  logic afifo_in_rst;
-  logic afifo_out_clk;
-  logic afifo_out_rst;
+  logic afifo_src_clk;
+  logic afifo_src_rst;
+  logic afifo_dst_clk;
+  logic afifo_dst_rst;
   int cycle_count;
 
   `TB_REPORTING("tb_memory", "u_fifo, u_fifo_bfm, u_afifo, u_afifo_bfm, u_bram_sp, u_bram_sdp")
@@ -93,10 +93,10 @@ module tb_memory;
     .DATA_WIDTH(DATA_WIDTH),
     .DEPTH     (DEPTH)
   ) u_afifo (
-    .in_clk (afifo_in_clk),
-    .in_rst (afifo_in_rst),
-    .out_clk(afifo_out_clk),
-    .out_rst(afifo_out_rst),
+    .src_clk (afifo_src_clk),
+    .src_rst (afifo_src_rst),
+    .dst_clk (afifo_dst_clk),
+    .dst_rst (afifo_dst_rst),
     .sink   (afifo_sink_if),
     .source (afifo_source_if)
   );
@@ -104,8 +104,8 @@ module tb_memory;
   rv_bfm #(
     .DATA_WIDTH(DATA_WIDTH)
   ) u_afifo_bfm (
-    .clk (afifo_in_clk),
-    .rst(afifo_in_rst),
+    .clk (afifo_src_clk),
+    .rst(afifo_src_rst),
     .bus (afifo_sink_if)
   );
 
@@ -155,8 +155,8 @@ module tb_memory;
   );
 
   always #5 clk = ~clk;
-  always #(AFIFO_IN_CLK_PERIOD_NS / 2) afifo_in_clk = ~afifo_in_clk;
-  always #(AFIFO_OUT_CLK_PERIOD_NS / 2) afifo_out_clk = ~afifo_out_clk;
+  always #(AFIFO_SRC_CLK_PERIOD_NS / 2) afifo_src_clk = ~afifo_src_clk;
+  always #(AFIFO_DST_CLK_PERIOD_NS / 2) afifo_dst_clk = ~afifo_dst_clk;
 
   clocking cb @(posedge clk);
     default input #1step output #1step;
@@ -194,8 +194,8 @@ module tb_memory;
     end
   end
 
-  always_ff @(posedge afifo_in_clk) begin
-    if (afifo_in_rst) begin
+  always_ff @(posedge afifo_src_clk) begin
+    if (afifo_src_rst) begin
       afifo_expected_q.delete();
       afifo_send_count <= 0;
     end else begin
@@ -206,10 +206,10 @@ module tb_memory;
     end
   end
 
-  always_ff @(posedge afifo_out_clk) begin
+  always_ff @(posedge afifo_dst_clk) begin
     logic [DATA_WIDTH-1:0] expected_data;
 
-    if (afifo_out_rst) begin
+    if (afifo_dst_rst) begin
       afifo_recv_count <= 0;
     end else begin
       if (afifo_source_if.valid && afifo_source_if.ready) begin
@@ -227,10 +227,10 @@ module tb_memory;
     begin
       clk = 1'b0;
       rst = 1'b1;
-      afifo_in_clk = 1'b0;
-      afifo_in_rst = 1'b1;
-      afifo_out_clk = 1'b0;
-      afifo_out_rst = 1'b1;
+      afifo_src_clk = 1'b0;
+      afifo_src_rst = 1'b1;
+      afifo_dst_clk = 1'b0;
+      afifo_dst_rst = 1'b1;
       fifo_source_if.ready = 1'b0;
       afifo_source_if.ready = 1'b0;
       bram_sp_en = 1'b0;
@@ -245,13 +245,13 @@ module tb_memory;
       u_fifo_bfm.reset_master();
       u_afifo_bfm.reset_master();
       repeat (5) @(posedge clk);
-      repeat (5) @(posedge afifo_in_clk);
-      repeat (5) @(posedge afifo_out_clk);
+      repeat (5) @(posedge afifo_src_clk);
+      repeat (5) @(posedge afifo_dst_clk);
       rst = 1'b0;
-      afifo_in_rst = 1'b0;
-      afifo_out_rst = 1'b0;
+      afifo_src_rst = 1'b0;
+      afifo_dst_rst = 1'b0;
       @(posedge clk);
-      @(posedge afifo_out_clk);
+      @(posedge afifo_dst_clk);
     end
   endtask
 
@@ -283,7 +283,7 @@ module tb_memory;
     int idx;
     begin
       for (idx = 0; idx < count; idx++) begin
-        @(posedge afifo_in_clk);
+        @(posedge afifo_src_clk);
       end
     end
   endtask
@@ -292,7 +292,7 @@ module tb_memory;
     int idx;
     begin
       for (idx = 0; idx < count; idx++) begin
-        @(posedge afifo_out_clk);
+        @(posedge afifo_dst_clk);
       end
     end
   endtask
@@ -300,7 +300,7 @@ module tb_memory;
   task automatic wait_afifo_recv_count(input int target_count);
     begin
       wait (afifo_recv_count == target_count);
-      @(posedge afifo_out_clk);
+      @(posedge afifo_dst_clk);
     end
   endtask
 
@@ -508,7 +508,7 @@ module tb_memory;
 
         begin
           while (afifo_recv_count < target_send_count) begin
-            @(posedge afifo_out_clk);
+            @(posedge afifo_dst_clk);
             afifo_source_if.ready <= ($urandom_range(0, 3) != 0);
           end
           afifo_source_if.ready <= 1'b0;

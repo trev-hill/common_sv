@@ -18,10 +18,10 @@ module rv_afifo #(
   parameter int DEPTH           = 4,
   parameter int CDC_SYNC_STAGES = 2
 ) (
-  input logic in_clk,
-  input logic in_rst,
-  input logic out_clk,
-  input logic out_rst,
+  input logic src_clk,
+  input logic src_rst,
+  input logic dst_clk,
+  input logic dst_rst,
   stream_if.sink   sink,
   stream_if.source source
 );
@@ -74,8 +74,8 @@ module rv_afifo #(
     .DATA_WIDTH(DATA_WIDTH),
     .DEPTH     (DEPTH)
   ) u_rv_fifo (
-    .clk   (in_clk),
-    .rst   (in_rst),
+    .clk   (src_clk),
+    .rst   (src_rst),
     .sink  (sink),
     .source(fifo_to_cdc_if)
   );
@@ -92,8 +92,8 @@ module rv_afifo #(
   bit_sync #(
     .STAGES(CDC_SYNC_STAGES)
   ) u_req_sync (
-    .clk    (out_clk),
-    .rst    (out_rst),
+    .clk    (dst_clk),
+    .rst    (dst_rst),
     .d_async(req_toggle_reg),
     .q_sync (req_toggle_out_sync)
   );
@@ -101,11 +101,11 @@ module rv_afifo #(
   pulse_sync #(
     .STAGES(CDC_SYNC_STAGES)
   ) u_ack_sync (
-    .src_clk  (out_clk),
-    .src_rst  (out_rst),
+    .src_clk  (dst_clk),
+    .src_rst  (dst_rst),
     .src_pulse(ack_pulse_out_reg),
-    .dst_clk  (in_clk),
-    .dst_rst  (in_rst),
+    .dst_clk  (src_clk),
+    .dst_rst  (src_rst),
     .dst_pulse(ack_pulse_in)
   );
 
@@ -114,14 +114,14 @@ module rv_afifo #(
     .STAGES     (CDC_SYNC_STAGES),
     .RESET_VALUE('0)
   ) u_payload_sync (
-    .clk    (out_clk),
-    .rst    (out_rst),
+    .clk    (dst_clk),
+    .rst    (dst_rst),
     .d_async(payload_hold_reg),
     .q_sync (payload_sync_out)
   );
 
-  always_ff @(posedge in_clk) begin
-    if (in_rst) begin
+  always_ff @(posedge src_clk) begin
+    if (src_rst) begin
       payload_hold_reg <= '0;
       req_toggle_reg <= 1'b0;
       req_inflight_reg <= 1'b0;
@@ -143,8 +143,8 @@ module rv_afifo #(
     end
   end
 
-  always_ff @(posedge out_clk) begin
-    if (out_rst) begin
+  always_ff @(posedge dst_clk) begin
+    if (dst_rst) begin
       req_toggle_hist_reg <= 1'b0;
       wait_settle_reg  <= 1'b0;
       source_valid_reg <= 1'b0;
